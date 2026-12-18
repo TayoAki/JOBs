@@ -1,0 +1,30 @@
+{
+  "name": "relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run build:web && bun --watch src/servers/all.ts",
+    "start": "bun src/servers/all.ts",
+    "start:gateway": "bun src/servers/gateway.ts",
+    "start:control": "bun src/servers/control.ts",
+    "migrate": "bun src/cli/migrate.ts",
+    "seed": "bun src/cli/seed.ts",
+    "build:web": "bun src/cli/build-web.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "check": "bun run typecheck && bun test"
+  },
+  "dependencies": {
+    "hono": "^5.0.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.1.2"
+  }
+}
