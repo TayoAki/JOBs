@@ -1,0 +1,3 @@
+# Bun, Hono and plain SQL instead of Elysia and Prisma
+
+The video used Bun, ElysiaJS and Prisma. Relay keeps Bun but uses Hono for HTTP and Bun's built-in Postgres client with plain SQL migrations (`migrations/*.sql`). The ledger depends on single statements Prisma can't express cleanly: an atomic conditional hold, settlement guarded by a status transition, and window resets computed in SQL. It also needs exact `bigint` money end to end. Plain SQL keeps those visible and reviewable. Hono is small and stable, and returning a raw `Response` with a `ReadableStream` keeps SSE simple. Request validation uses zod, so error bodies can follow the OpenAI shape rather than a framework's.

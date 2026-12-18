@@ -156,6 +156,43 @@ export class Ledger {
     });
   }
 
+  /** Records a top-up that has been started (e.g. a Stripe Checkout session). Returns its id. */
+  async createPayment(p: { userId: number; provider: string; amountCents: number; creditNano: bigint; feeNano: bigint; now?: Date }): Promise<number> {
+    const [row] = await this.db`
+      insert into payments (user_id, provider, amount_cents, credit_nano, fee_nano, status, created_at)
+      values (${p.userId}, ${p.provider}, ${p.amountCents}, ${p.creditNano}, ${p.feeNano}, 'pending', ${p.now ?? new Date()})
+      returning id`;
+    return Number(row.id);
+  }
+
+  async setPaymentExternalId(paymentId: number, externalId: string): Promise<void> {
+    await this.db`update payments set external_id = ${externalId} where id = ${paymentId}`;
+  }
+
+  /**
+   * Marks a pending payment completed and credits the user, in one transaction.
+   * Idempotent: returns null if the payment is unknown or already completed.
+   */
+  async completePayment(match: { id: number } | { externalId: string }, now = new Date()): Promise<{ userId: number; creditNano: bigint } | null> {
+    return this.db.begin(async (tx) => {
+      const [p] =
+        "id" in match
+          ? await tx`update payments set status = 'completed', completed_at = ${now} where id = ${match.id} and status = 'pending' returning id, user_id, credit_nano, provider`
+          : await tx`update payments set status = 'completed', completed_at = ${now} where external_id = ${match.externalId} and status = 'pending' returning id, user_id, credit_nano, provider`;
+      if (!p) return null;
+      await tx`insert into balances (user_id) values (${p.user_id}) on conflict do nothing`;
+      await tx`update balances set balance_nano = balance_nano + ${p.credit_nano} where user_id = ${p.user_id}`;
+      await tx`
+        insert into ledger_entries (user_id, amount_nano, kind, payment_id, note, created_at)
+        values (${p.user_id}, ${p.credit_nano}, 'top_up', ${p.id}, ${p.provider === "dev" ? "Test credit (dev mode)" : "Card top-up"}, ${now})`;
+      return { userId: Number(p.user_id), creditNano: p.credit_nano as bigint };
+    });
+  }
+
+  async failPayment(externalId: string): Promise<void> {
+    await this.db`update payments set status = 'failed' where external_id = ${externalId} and status = 'pending'`;
+  }
+
   async entries(userId: number, opts: { limit?: number; beforeId?: number } = {}): Promise<LedgerEntry[]> {
     const limit = Math.min(opts.limit ?? 50, 200);
     const rows = await this.db`

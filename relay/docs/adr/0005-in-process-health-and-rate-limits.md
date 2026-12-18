@@ -1,0 +1,3 @@
+# Health, breakers and rate limits are kept in process for now
+
+Endpoint health (rolling outcomes, time to first token, throughput), breakers, the API-key cache and rate-limit buckets live in memory in each gateway instance. That is correct and fast for one instance and needs no extra infrastructure. With several instances each learns provider health separately, and the effective rate limit is the configured one times the number of instances. Moving this state to Redis is the planned step when the gateway is scaled out. Only provider-side failures (429s, 5xx errors, timeouts, auth errors) count toward a breaker. Requests a provider rejects as invalid don't.

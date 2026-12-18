@@ -1,0 +1,3 @@
+# Money is integer nano-USD
+
+All amounts (balances, holds, prices, costs, ledger entries) are stored and computed as integer nano-USD (10⁻⁹ USD) in Postgres `BIGINT` and JavaScript `bigint`, never floats. Provider prices are as small as $0.0000000165 per token, which floats round and integer cents can't express. That rounding is how the video's build lost every small charge, because it stored credits as integers and divided by 10. The 64-bit range holds about $9.2B. Fractions of a nano in a price round up, so a price is never undercharged. Amounts become floats only at the API edge, for display.

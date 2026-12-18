@@ -2,6 +2,8 @@
 
 Prepared 18 Dec 2026.
 
+> **Built:** the MVP is in [`relay/`](relay/README.md). It covers tickets 01–14 of §9.6. Where it departs from this plan (Hono and plain SQL instead of Elysia and Prisma, in-process health and rate limits instead of Redis), the reasons are in [`relay/docs/adr/`](relay/docs/adr).
+
 **Sources**
 - Video: Harkirat Singh, [I Built OpenRouter From Scratch in 4 Hours](https://www.youtube.com/watch?v=AuN2KlBqli4) (17 Feb 2026, 4h40m). Reviewed from the full YouTube caption transcript.
 - The video's code: [code100x/openrouter](https://github.com/code100x/openrouter), commit `c3b617d`. Read in full.
