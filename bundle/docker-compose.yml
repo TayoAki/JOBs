@@ -1,0 +1,78 @@
+# Relay + Vane: a self-hosted AI answer engine (Vane) running on your own LLM gateway (Relay).
+# Start with ./setup.sh, which creates .env, your Relay account and Vane's API key.
+name: relay-search
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: relay
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (setup.sh does this)}
+      POSTGRES_DB: relay
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relay -d relay"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  relay:
+    build: ../relay
+    image: relay-search/relay:local
+    environment:
+      DATABASE_URL: postgres://relay:${POSTGRES_PASSWORD}@postgres:5432/relay
+      PUBLIC_URL: ${RELAY_PUBLIC_URL:-http://localhost:8080}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      DEV_TOPUPS: ${DEV_TOPUPS:-false}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      # One Vane search makes dozens of small embedding calls, so allow plenty per key.
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-6000}
+    ports:
+      # Dashboard and API. Bound to this machine only; see README before exposing it.
+      - "${RELAY_BIND:-127.0.0.1}:${RELAY_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  searxng:
+    image: searxng/searxng:2026.12.18-d370bd309
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?Set SEARXNG_SECRET in .env (setup.sh does this)}
+      # Listen on IPv4: some Docker hosts have IPv6 disabled.
+      GRANIAN_HOST: 0.0.0.0
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+    restart: unless-stopped
+
+  vane:
+    build: ./vane
+    image: relay-search/vane:local
+    environment:
+      # Vane creates its "Relay" connection from these on start.
+      RELAY_API_KEY: ${RELAY_API_KEY:-}
+      RELAY_BASE_URL: http://relay:8080/api/v1
+      SEARXNG_API_URL: http://searxng:8080
+    volumes:
+      - vane-data:/home/vane/data
+      - vane-uploads:/home/vane/uploads
+    ports:
+      # Vane has no login: anyone who can reach it spends your credit. Bound to this machine only.
+      - "${VANE_BIND:-127.0.0.1}:${VANE_PORT:-3000}:3000"
+    depends_on:
+      relay:
+        condition: service_healthy
+      searxng:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  vane-data:
+  vane-uploads:

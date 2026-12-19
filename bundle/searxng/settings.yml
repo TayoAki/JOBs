@@ -1,0 +1,24 @@
+# SearxNG for Vane. Only Vane talks to it, over the Compose network; it is not published on a host port.
+use_default_settings: true
+
+general:
+  instance_name: relay-search
+
+search:
+  autocomplete: ''
+  # Vane reads results as JSON.
+  formats:
+    - html
+    - json
+
+server:
+  # Replaced at start by the SEARXNG_SECRET environment variable (set by setup.sh).
+  secret_key: 'set-SEARXNG_SECRET-in-.env'
+  # Bot protection is for public instances; this one serves a single internal client.
+  limiter: false
+  public_instance: false
+
+engines:
+  # Vane's calculation widget uses Wolfram Alpha results.
+  - name: wolframalpha
+    disabled: false
