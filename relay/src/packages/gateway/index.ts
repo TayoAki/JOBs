@@ -6,6 +6,7 @@ import { remainingNano, spendInWindow, type ApiKey, type ApiKeys } from "../keys
 import type { Ledger } from "../ledger/index.ts";
 import {
   ChatRequestSchema,
+  EmbeddingsRequestSchema,
   estimatePromptTokens,
   ProviderError,
   requestedMaxTokens,
@@ -14,6 +15,7 @@ import {
 import { maxBig, nanoToDecimal, nanoToUsd } from "../money/index.ts";
 import type { RateLimiter } from "../ratelimit/index.ts";
 import { planAttempts, type Health, type SortBy } from "../routing/index.ts";
+import { handleEmbeddings, isEmbeddingModel } from "./lib/embeddings.ts";
 import { chunkFor, completionJson, errorChunk, errorResponse, finishChunk, sse, usageChunk } from "./lib/format.ts";
 import { ClientCancelled, Run } from "./lib/run.ts";
 
@@ -91,6 +93,7 @@ export function createGateway(deps: GatewayDeps): Hono<AuthEnv> {
     for (const name of names) {
       const found = await resolveModel(deps.catalog, name);
       if (!found) return errorResponse(400, `${name} is not a valid model ID`);
+      if (isEmbeddingModel(found.model)) return errorResponse(400, `${name} is an embedding model. Use /api/v1/embeddings`);
       resolved.push(found);
     }
 
@@ -239,11 +242,46 @@ export function createGateway(deps: GatewayDeps): Hono<AuthEnv> {
     });
   });
 
-  // ------------------------------------------------------------------ catalog
-  app.get("/api/v1/models", async () => {
-    const models = (await deps.catalog.list()).filter((m) => m.endpoints.some((e) => e.enabled && e.provider.enabled && available(e)));
-    return Response.json({ data: models.map((m) => modelJson(m, available)) });
+  // ------------------------------------------------------------------ embeddings
+  app.post("/api/v1/embeddings", requireKey, async (c) => {
+    const key = c.get("apiKey");
+    const limited = deps.limiter.take(`key:${key.id}`, deps.now());
+    if (!limited.ok)
+      return errorResponse(429, "Rate limit exceeded for this API key", { headers: { "retry-after": String(limited.retryAfterSec) } });
+    let raw: unknown;
+    try {
+      raw = await c.req.json();
+    } catch {
+      return errorResponse(400, "Request body must be JSON");
+    }
+    const parsed = EmbeddingsRequestSchema.safeParse(raw);
+    if (!parsed.success) {
+      const issues = parsed.error.issues.slice(0, 5).map((i) => `${i.path.join(".") || "body"}: ${i.message}`);
+      return errorResponse(400, `Invalid request: ${issues.join("; ")}`);
+    }
+    const model = await deps.catalog.get(parsed.data.model);
+    if (!model) return errorResponse(400, `${parsed.data.model} is not a valid model ID`);
+    if (!isEmbeddingModel(model)) return errorResponse(400, `${model.slug} is not an embedding model. Use /api/v1/chat/completions`);
+    if (key.limitNano !== null) {
+      const fresh = await deps.keys.get(key.id);
+      if (!fresh || remainingNano(fresh, new Date(deps.now()))! <= 0n) return errorResponse(403, "Key limit exceeded");
+    }
+    return handleEmbeddings(
+      { ledger: deps.ledger, health: deps.health, env: deps.env, fetch: deps.fetch, now: deps.now, random: deps.random, timeoutMs: deps.config.firstTokenTimeoutMs },
+      key,
+      model,
+      parsed.data,
+      { appTitle: c.req.header("x-title")?.slice(0, 200) ?? null, appUrl: c.req.header("http-referer")?.slice(0, 500) ?? null },
+    );
   });
+
+  // ------------------------------------------------------------------ catalog
+  const listed = async (embeddings: boolean) =>
+    (await deps.catalog.list()).filter((m) => isEmbeddingModel(m) === embeddings && m.endpoints.some((e) => e.enabled && e.provider.enabled && available(e)));
+
+  /** Text models. Embedding models are listed separately, as on OpenRouter. */
+  app.get("/api/v1/models", async () => Response.json({ data: (await listed(false)).map((m) => modelJson(m, available)) }));
+  app.get("/api/v1/embeddings/models", async () => Response.json({ data: (await listed(true)).map((m) => modelJson(m, available)) }));
 
   app.get("/api/v1/models/:author/:slug/endpoints", async (c) => {
     const model = await deps.catalog.get(`${c.req.param("author")}/${c.req.param("slug")}`);

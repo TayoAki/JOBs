@@ -64,6 +64,18 @@ export function testSeed(upstreamUrl: string): CatalogSeed {
         endpoints: [{ provider: "gem", provider_model_id: "gem-native", pricing: { prompt: "0.0000005", completion: "0.000003" } }],
       },
       {
+        slug: "test/embed",
+        name: "Test Embed",
+        author: "test",
+        context_length: 8192,
+        output_modalities: ["embeddings"],
+        endpoints: [
+          { provider: "alpha", provider_model_id: "alpha-embed", pricing: { prompt: "0.0000001", completion: "0" } },
+          { provider: "beta", provider_model_id: "beta-embed", pricing: { prompt: "0.0000002", completion: "0" } },
+          { provider: "claude", provider_model_id: "no-embeddings", pricing: { prompt: "0.00000001", completion: "0" } },
+        ],
+      },
+      {
         slug: "test/ghost",
         name: "Test Ghost",
         author: "test",
@@ -122,6 +134,16 @@ export async function createHarness(opts: { config?: Partial<GatewayConfig>; rat
     );
   }
 
+  function embed(secret: string, body: unknown) {
+    return app.fetch(
+      new Request("http://relay.test/api/v1/embeddings", {
+        method: "POST",
+        headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+  }
+
   function get(path: string, secret?: string) {
     return app.fetch(new Request(`http://relay.test${path}`, { headers: secret ? { authorization: `Bearer ${secret}` } : {} }));
   }
@@ -135,6 +157,7 @@ export async function createHarness(opts: { config?: Partial<GatewayConfig>; rat
     health,
     newUser,
     chat,
+    embed,
     get,
     async close() {
       upstream.stop();

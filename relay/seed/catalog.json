@@ -55,6 +55,11 @@
       "slug": "mistralai",
       "name": "Mistral AI",
       "website": "https://mistral.ai"
+    },
+    {
+      "slug": "qwen",
+      "name": "Qwen",
+      "website": "https://qwenlm.github.io"
     }
   ],
   "models": [
@@ -478,6 +483,96 @@
             "tools",
             "top_p"
           ]
+        }
+      ]
+    },
+    {
+      "slug": "openai/text-embedding-3-small",
+      "name": "OpenAI: Text Embedding 3 Small",
+      "author": "openai",
+      "description": "OpenAI's low-cost embedding model (1536 dimensions).",
+      "context_length": 8192,
+      "input_modalities": [
+        "text"
+      ],
+      "output_modalities": [
+        "embeddings"
+      ],
+      "endpoints": [
+        {
+          "provider": "openai",
+          "provider_model_id": "text-embedding-3-small",
+          "pricing": {
+            "prompt": "0.00000002",
+            "completion": "0"
+          },
+          "context_length": 8192
+        },
+        {
+          "provider": "openrouter",
+          "provider_model_id": "openai/text-embedding-3-small",
+          "pricing": {
+            "prompt": "0.00000002",
+            "completion": "0"
+          },
+          "context_length": 8192
+        }
+      ]
+    },
+    {
+      "slug": "openai/text-embedding-3-large",
+      "name": "OpenAI: Text Embedding 3 Large",
+      "author": "openai",
+      "description": "OpenAI's most capable embedding model (3072 dimensions).",
+      "context_length": 8192,
+      "input_modalities": [
+        "text"
+      ],
+      "output_modalities": [
+        "embeddings"
+      ],
+      "endpoints": [
+        {
+          "provider": "openai",
+          "provider_model_id": "text-embedding-3-large",
+          "pricing": {
+            "prompt": "0.00000013",
+            "completion": "0"
+          },
+          "context_length": 8192
+        },
+        {
+          "provider": "openrouter",
+          "provider_model_id": "openai/text-embedding-3-large",
+          "pricing": {
+            "prompt": "0.00000013",
+            "completion": "0"
+          },
+          "context_length": 8192
+        }
+      ]
+    },
+    {
+      "slug": "qwen/qwen3-embedding-8b",
+      "name": "Qwen: Qwen3 Embedding 8B",
+      "author": "qwen",
+      "description": "Multilingual embedding model with a long context window.",
+      "context_length": 40960,
+      "input_modalities": [
+        "text"
+      ],
+      "output_modalities": [
+        "embeddings"
+      ],
+      "endpoints": [
+        {
+          "provider": "openrouter",
+          "provider_model_id": "qwen/qwen3-embedding-8b",
+          "pricing": {
+            "prompt": "0.00000001",
+            "completion": "0"
+          },
+          "context_length": 40960
         }
       ]
     }

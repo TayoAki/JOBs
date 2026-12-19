@@ -10,6 +10,7 @@
     "start:control": "bun src/servers/control.ts",
     "migrate": "bun src/cli/migrate.ts",
     "seed": "bun src/cli/seed.ts",
+    "bootstrap": "bun src/cli/bootstrap.ts",
     "build:web": "bun src/cli/build-web.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit",

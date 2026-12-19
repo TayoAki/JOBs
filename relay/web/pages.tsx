@@ -549,6 +549,7 @@ export function ModelsPage() {
               <div className="model-meta">
                 <code>{m.slug}</code> <CopyButton text={m.slug} label="Copy ID" />
                 <span className="muted">
+                  {m.output_modalities.includes("embeddings") ? "Embeddings · " : ""}
                   {compact(m.context_length)} context · {m.input_modalities.join(", ")} in
                 </span>
               </div>
@@ -561,7 +562,7 @@ export function ModelsPage() {
               <tr>
                 <th>Provider</th>
                 <th className="num">Input / 1M tokens</th>
-                <th className="num">Output / 1M tokens</th>
+                {!m.output_modalities.includes("embeddings") && <th className="num">Output / 1M tokens</th>}
                 <th className="num">Cached input / 1M</th>
                 <th className="num">Max output</th>
                 <th>Status</th>
@@ -572,7 +573,7 @@ export function ModelsPage() {
                 <tr key={e.provider_slug}>
                   <td>{e.provider}</td>
                   <td className="num">{price(e.prompt_per_million_usd)}</td>
-                  <td className="num">{price(e.completion_per_million_usd)}</td>
+                  {!m.output_modalities.includes("embeddings") && <td className="num">{price(e.completion_per_million_usd)}</td>}
                   <td className="num">{price(e.cache_read_per_million_usd)}</td>
                   <td className="num">{e.max_completion_tokens === null ? "–" : compact(e.max_completion_tokens)}</td>
                   <td>{e.available ? <Status kind="good">Ready</Status> : <Status kind="neutral">No API key</Status>}</td>

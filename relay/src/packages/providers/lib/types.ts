@@ -10,13 +10,24 @@ export type UpstreamRequest = {
   defaultMaxTokens: number;
 };
 
+export type EmbedRequest = {
+  providerModelId: string;
+  input: string[];
+  dimensions?: number;
+  encodingFormat?: "float" | "base64";
+};
+
+/** Vectors in input order (base64 strings when requested), and prompt tokens if the provider reported them. */
+export type EmbedResult = { embeddings: (number[] | string)[]; promptTokens: number | null };
+
 /**
  * Every provider is reached through this one interface: always streaming upstream, emitting normalized
  * events, and throwing a ProviderError (or the abort reason) on failure. Non-streaming responses are the
- * same events collected.
+ * same events collected. Adapters that can embed text also implement `embed`.
  */
 export interface ProviderAdapter {
   stream(req: UpstreamRequest, signal: AbortSignal): AsyncGenerator<StreamEvent>;
+  embed?(req: EmbedRequest, signal: AbortSignal): Promise<EmbedResult>;
 }
 
 export type AdapterConfig = { baseUrl: string; apiKey: string; fetch: typeof fetch };

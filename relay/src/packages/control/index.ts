@@ -304,6 +304,7 @@ export function createControl(deps: ControlDeps): Hono<Env> {
         description: m.description,
         context_length: m.contextLength,
         input_modalities: m.inputModalities,
+        output_modalities: m.outputModalities,
         available: m.endpoints.some(available),
         endpoints: m.endpoints
           .filter((e) => e.enabled && e.provider.enabled)

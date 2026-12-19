@@ -343,3 +343,58 @@ describe("catalog and account endpoints", () => {
     expect((await h.get(`/api/v1/generation?id=${id}`, b.secret)).status).toBe(404);
   });
 });
+
+describe("embeddings", () => {
+  test("returns vectors in input order and charges prompt tokens at the endpoint's price", async () => {
+    const { userId, secret } = await h.newUser(USD);
+    h.upstream.set("openai", "alpha-embed", { reply: "", usage: { prompt: 30, completion: 0 } });
+    const res = await h.embed(secret, { model: "test/embed", input: ["first", "second input", "x"] });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({ object: "list", model: "test/embed", provider: "Alpha", usage: { prompt_tokens: 30, total_tokens: 30, cost: 0.000003 } });
+    expect(body.data.map((d: any) => [d.index, d.embedding])).toEqual([
+      [0, [5, 0]],
+      [1, [12, 1]],
+      [2, [1, 2]],
+    ]);
+    // 30 tokens × 100 nano-USD
+    expect((await h.ledger.balance(userId)).balanceNano).toBe(USD - 3_000n);
+    expect(h.upstream.requests[0]!.body).toEqual({ model: "alpha-embed", input: ["first", "second input", "x"] });
+  });
+
+  test("encodes base64 (as the OpenAI SDKs request by default) without asking the upstream to", async () => {
+    const { secret } = await h.newUser(USD);
+    const body = await (await h.embed(secret, { model: "test/embed", input: ["four", "a"], encoding_format: "base64" })).json();
+    const decode = (b64: string) => Array.from(new Float32Array(Buffer.from(b64, "base64").buffer.slice(0)));
+    expect(body.data.map((d: any) => decode(d.embedding))).toEqual([
+      [4, 0],
+      [1, 1],
+    ]);
+    expect(h.upstream.requests[0]!.body.encoding_format).toBeUndefined();
+  });
+
+  test("falls back to the next provider and skips providers that can't embed", async () => {
+    const { secret } = await h.newUser(USD);
+    h.upstream.set("openai", "alpha-embed", { status: 503, message: "down" });
+    const body = await (await h.embed(secret, { model: "test/embed", input: "hello" })).json();
+    expect(body.provider).toBe("Beta");
+    expect(h.upstream.requests.map((r) => r.model)).toEqual(["alpha-embed", "beta-embed"]);
+  });
+
+  test("keeps chat and embedding models apart", async () => {
+    const { secret } = await h.newUser(USD);
+    const wrongWay = await h.embed(secret, { model: "test/chat", input: "hello" });
+    expect(wrongWay.status).toBe(400);
+    expect((await wrongWay.json()).error.message).toContain("not an embedding model");
+    const otherWay = await h.chat(secret, hi("test/embed"));
+    expect(otherWay.status).toBe(400);
+    expect((await otherWay.json()).error.message).toContain("is an embedding model");
+  });
+
+  test("lists embedding models separately from text models", async () => {
+    const text = (await (await h.get("/api/v1/models")).json()).data.map((m: any) => m.id);
+    const embeddings = (await (await h.get("/api/v1/embeddings/models")).json()).data.map((m: any) => m.id);
+    expect(text).not.toContain("test/embed");
+    expect(embeddings).toEqual(["test/embed"]);
+  });
+});

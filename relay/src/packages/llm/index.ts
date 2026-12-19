@@ -107,6 +107,18 @@ export const ChatRequestSchema = z
   .refine((r) => r.model !== undefined || r.models !== undefined, { message: "model or models is required" });
 
 export type ChatRequest = z.infer<typeof ChatRequestSchema>;
+
+/** OpenAI Embeddings request (text inputs only), plus Relay's provider preferences. */
+export const EmbeddingsRequestSchema = z.object({
+  model: z.string().min(1),
+  input: z.union([z.string(), z.array(z.string()).min(1).max(2048)]),
+  dimensions: z.number().int().positive().optional(),
+  encoding_format: z.enum(["float", "base64"]).optional(),
+  provider: ProviderPrefsSchema.optional(),
+  user: z.string().optional(),
+});
+
+export type EmbeddingsRequest = z.infer<typeof EmbeddingsRequestSchema>;
 export type ChatMessage = ChatRequest["messages"][number];
 export type ProviderPrefs = z.infer<typeof ProviderPrefsSchema>;
 

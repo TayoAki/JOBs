@@ -141,6 +141,22 @@ describe("OpenAI-compatible adapter", () => {
     ]);
   });
 
+  test("drops empty tool-call fragments (Vane's stream parser throws on them)", async () => {
+    const stream = [
+      `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"toolu_1","type":"function","function":{"name":"web_search","arguments":""}}]},"finish_reason":null}]}`,
+      `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":""}}]},"finish_reason":null}]}`,
+      `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{}"}}]},"finish_reason":null}]}`,
+      `data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+      `data: [DONE]`,
+    ].join("\n\n") + "\n\n";
+    const adapter = createAdapter(provider("openai"), { KEY: "k" }, fakeFetch(200, stream))!;
+    const events = await collect(adapter.stream(upstream(hello), new AbortController().signal));
+    expect(events.filter((e) => e.type === "tool_call")).toEqual([
+      { type: "tool_call", index: 0, id: "toolu_1", name: "web_search", arguments: "" },
+      { type: "tool_call", index: 0, id: undefined, name: undefined, arguments: "{}" },
+    ]);
+  });
+
   test("classifies upstream HTTP errors", async () => {
     const cases: [number, string, string][] = [
       [429, `{"error":{"message":"Rate limit reached"}}`, "rate_limited"],
@@ -308,5 +324,53 @@ describe("Google Gemini adapter", () => {
     expect(() =>
       googleBody(upstream({ model: "x/y", messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "https://x/cat.png" } }] }] })),
     ).toThrow(ProviderError);
+  });
+});
+
+describe("Anthropic structured output", () => {
+  const schema = { type: "object", properties: { answer: { type: "string" } }, required: ["answer"], additionalProperties: false };
+  const jsonSchemaRequest = { model: "x/y", messages: [{ role: "user", content: "Hi" }], response_format: { type: "json_schema", json_schema: { name: "object", schema, strict: true } } };
+
+  test("json_schema forces a tool whose input schema is the requested schema", () => {
+    const body = anthropicBody(upstream(jsonSchemaRequest));
+    expect(body.tools).toEqual([{ name: "structured_output", description: "Give your final answer by calling this tool. Its input is the answer.", input_schema: schema }]);
+    expect(body.tool_choice).toEqual({ type: "tool", name: "structured_output" });
+    expect(body.system).toBeUndefined();
+  });
+
+  test("the forced tool's arguments stream back as the reply text, finishing with stop", async () => {
+    const stream = `event: message_start
+data: {"type":"message_start","message":{"usage":{"input_tokens":40,"output_tokens":1}}}
+
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_9","name":"structured_output","input":{}}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"answer\\": "}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\\"Paris\\"}"}}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":12}}
+
+event: message_stop
+data: {"type":"message_stop"}
+
+`;
+    const adapter = createAdapter(provider("anthropic"), { KEY: "k" }, fakeFetch(200, stream))!;
+    const events = await collect(adapter.stream(upstream(jsonSchemaRequest), new AbortController().signal));
+    expect(events.filter((e) => e.type === "text").map((e) => (e as { text: string }).text).join("")).toBe('{"answer": "Paris"}');
+    expect(events.some((e) => e.type === "tool_call")).toBe(false);
+    expect(events.at(-1)).toEqual({ type: "finish", reason: "stop", nativeReason: "tool_use" });
+  });
+
+  test("json_object, or json_schema alongside the client's own tools, asks for JSON in the system prompt", () => {
+    const objectBody = anthropicBody(upstream({ model: "x/y", messages: [{ role: "user", content: "Hi" }], response_format: { type: "json_object" } }));
+    expect(objectBody.system).toBe("Respond with only a valid JSON object, with no other text.");
+    expect(objectBody.tool_choice).toBeUndefined();
+    const withTools = anthropicBody(upstream({ ...jsonSchemaRequest, tools: [{ type: "function", function: { name: "lookup" } }] }));
+    expect(String(withTools.system)).toStartWith("Respond with only a JSON value that matches this JSON schema");
+    expect((withTools.tools as { name: string }[]).map((t) => t.name)).toEqual(["lookup"]);
   });
 });

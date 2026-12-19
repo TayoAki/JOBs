@@ -97,6 +97,7 @@ export type CatalogModel = {
   description: string;
   context_length: number;
   input_modalities: string[];
+  output_modalities: string[];
   available: boolean;
   endpoints: {
     provider: string;

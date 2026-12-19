@@ -70,6 +70,16 @@ export class FakeUpstream {
     const body = await req.json();
     let dialect: Dialect;
     let model: string;
+    if (url.pathname.endsWith("/embeddings")) {
+      this.requests.push({ dialect: "openai", model: body.model, body, headers: Object.fromEntries(req.headers.entries()) });
+      const b = this.next("openai", body.model);
+      if ("status" in b) return Response.json({ error: { message: b.message } }, { status: b.status });
+      const inputs: string[] = Array.isArray(body.input) ? body.input : [body.input];
+      const usage = "reply" in b && b.usage ? b.usage.prompt : 4 * inputs.length;
+      // Deliberately out of order: clients must sort by index.
+      const data = inputs.map((s, index) => ({ object: "embedding", index, embedding: [s.length, index] })).reverse();
+      return Response.json({ object: "list", model: body.model, data, usage: { prompt_tokens: usage, total_tokens: usage } });
+    }
     if (url.pathname.endsWith("/chat/completions")) {
       dialect = "openai";
       model = body.model;

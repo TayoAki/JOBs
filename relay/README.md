@@ -8,7 +8,8 @@ It's the MVP described in [`../openrouter-clone-plan.md`](../openrouter-clone-pl
 
 | Area | Status |
 |---|---|
-| `POST /api/v1/chat/completions` | OpenAI request/response format, JSON or streaming (SSE), tool calls, images, reasoning, `response_format` |
+| `POST /api/v1/chat/completions` | OpenAI request/response format, JSON or streaming (SSE), tool calls, images, reasoning, `response_format` (on Anthropic too: see ADR 0007) |
+| `POST /api/v1/embeddings` | OpenAI format, float or base64 vectors, same routing, fallback and billing as chat |
 | Providers | OpenAI-compatible hosts (OpenAI, OpenRouter, DeepSeek, Groq…), Anthropic Messages API, Google Gemini |
 | Routing | Weighted by price (1/price²), `provider.order / only / ignore / sort / allow_fallbacks / require_parameters / data_collection / max_price`, `models: [...]` fallbacks, `:floor` and `:nitro` variants |
 | Reliability | Retry on the next provider for 429s, 5xx errors, timeouts and auth failures; first-token and idle timeouts; a per-endpoint breaker; client disconnects abort the upstream call |
@@ -16,9 +17,10 @@ It's the MVP described in [`../openrouter-clone-plan.md`](../openrouter-clone-pl
 | Keys | Shown once, stored hashed; disable, delete, credit limits with daily, weekly or monthly reset; per-key rate limit |
 | Payments | Stripe Checkout plus a signature-verified webhook, with a top-up fee; a dev mode that adds test credit instantly |
 | Dashboard | Overview with spend chart, API keys, credits and history, activity log, model catalog with per-provider prices |
-| Lookups | `GET /api/v1/models`, `/models/{author}/{slug}/endpoints` (uptime and latency), `/generation?id=`, `/key`, `/credits` |
+| Lookups | `GET /api/v1/models` (text models), `/embeddings/models`, `/models/{author}/{slug}/endpoints` (uptime and latency), `/generation?id=`, `/key`, `/credits` |
+| Apps on top | [`../bundle`](../bundle): a Docker Compose bundle running the Vane answer engine on Relay |
 
-Not built yet (see the plan's v2 list): public rankings and time-series metrics, BYOK, Anthropic `/messages` and OpenAI `/responses` compatibility, a generated SDK and docs site, organizations, and shared state (Redis) for running several gateway instances.
+Not built yet (see the plan's v2 list): public rankings and time-series metrics, BYOK, Anthropic `/messages` and OpenAI `/responses` compatibility, embeddings through Gemini's native API (OpenAI-compatible providers only for now), a generated SDK and docs site, organizations, and shared state (Redis) for running several gateway instances.
 
 ## Quick start
 
@@ -98,6 +100,18 @@ bun run check
 
 That runs the typecheck and the tests. `bun run dev` rebuilds the dashboard and restarts the server on changes.
 
+To create an account and API key without the dashboard (for scripts and self-hosted installs):
+
+```bash
+bun run bootstrap --email you@example.com --key-name my-app --grant-usd 10
+```
+
+It prints a generated password for new accounts. `--key-only` prints just the key, and `--no-key` only grants credit.
+
 ## Deploying
+
+The `Dockerfile` builds an image that serves everything on port 8080 and runs migrations on start. [`../bundle/docker-compose.yml`](../bundle/docker-compose.yml) shows it with Postgres.
+
+
 
 `src/servers/all.ts` runs everything in one process. To scale the API separately, run `src/servers/gateway.ts` and `src/servers/control.ts` as two services sharing one Postgres. Health, breakers and rate limits are kept in memory per gateway instance (ADR 0005), so with several instances each one learns provider health on its own and rate limits apply per instance.

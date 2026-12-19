@@ -31,13 +31,40 @@ function blocksOf(content: ChatMessage["content"]): Block[] {
   });
 }
 
+/** Name of the tool used to force structured output. */
+export const STRUCTURED_TOOL = "structured_output";
+
+/**
+ * How a response_format request is honoured: "tool" forces a call to a tool whose input schema is the requested
+ * JSON schema (its arguments become the reply text); "instruction" asks for JSON in the system prompt, used for
+ * json_object and when forcing a tool isn't possible (the request has its own tools, uses extended thinking, or
+ * the schema's root isn't an object).
+ */
+export function structuredMode(req: UpstreamRequest): "tool" | "instruction" | null {
+  const rf = req.request.response_format;
+  if (!rf || rf.type === "text") return null;
+  if (rf.type === "json_schema") {
+    const schema = rf.json_schema.schema;
+    const objectRoot = !schema || schema.type === undefined || schema.type === "object";
+    if (objectRoot && !req.request.tools?.length && !req.request.reasoning?.max_tokens) return "tool";
+  }
+  return "instruction";
+}
+
 /** Translates Chat Completions into the Messages API: system split out, tool results as user turns, same-role turns merged. */
 export function anthropicBody(req: UpstreamRequest): Record<string, unknown> {
   const r = req.request;
-  const system = r.messages
-    .filter((m) => m.role === "system" || m.role === "developer")
-    .map((m) => textOf(m.content))
-    .join("\n\n");
+  const mode = structuredMode(req);
+  const systemParts = r.messages.filter((m) => m.role === "system" || m.role === "developer").map((m) => textOf(m.content));
+  if (mode === "instruction") {
+    const schema = r.response_format?.type === "json_schema" ? r.response_format.json_schema.schema : undefined;
+    systemParts.push(
+      schema
+        ? `Respond with only a JSON value that matches this JSON schema, with no other text:\n${JSON.stringify(schema)}`
+        : "Respond with only a valid JSON object, with no other text.",
+    );
+  }
+  const system = systemParts.join("\n\n");
   const messages: AnthropicMessage[] = [];
   const push = (role: AnthropicMessage["role"], blocks: Block[]) => {
     if (blocks.length === 0) return;
@@ -85,6 +112,17 @@ export function anthropicBody(req: UpstreamRequest): Record<string, unknown> {
     if (r.parallel_tool_calls === false && choice.type !== "none") choice.disable_parallel_tool_use = true;
     body.tool_choice = choice;
   }
+  if (mode === "tool" && r.response_format?.type === "json_schema") {
+    const js = r.response_format.json_schema;
+    body.tools = [
+      {
+        name: STRUCTURED_TOOL,
+        description: `Give your final answer by calling this tool. Its input is the answer${js.description ? `: ${js.description}` : ""}.`,
+        input_schema: js.schema ?? { type: "object", properties: {} },
+      },
+    ];
+    body.tool_choice = { type: "tool", name: STRUCTURED_TOOL };
+  }
   if (r.reasoning?.max_tokens) body.thinking = { type: "enabled", budget_tokens: r.reasoning.max_tokens };
   if (r.user) body.metadata = { user_id: r.user };
   return body;
@@ -121,6 +159,9 @@ export function anthropicAdapter(cfg: AdapterConfig): ProviderAdapter {
       );
       const raw: Required<RawUsage> = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
       const toolIndexByBlock = new Map<number, number>();
+      // In forced-tool structured mode, the tool's JSON arguments are the reply, so they stream out as text.
+      const structured = structuredMode(req) === "tool";
+      let structuredBlock: number | null = null;
       let finish: FinishReason | null = null;
       let native: string | undefined;
       let stopped = false;
@@ -136,7 +177,8 @@ export function anthropicAdapter(cfg: AdapterConfig): ProviderAdapter {
             break;
           case "content_block_start": {
             const b = ev.content_block;
-            if (b?.type === "tool_use") {
+            if (b?.type === "tool_use" && structured && b.name === STRUCTURED_TOOL) structuredBlock = ev.index ?? 0;
+            else if (b?.type === "tool_use") {
               const toolIndex = toolIndexByBlock.size;
               toolIndexByBlock.set(ev.index ?? 0, toolIndex);
               yield { type: "tool_call", index: toolIndex, id: b.id, name: b.name, arguments: "" };
@@ -148,8 +190,11 @@ export function anthropicAdapter(cfg: AdapterConfig): ProviderAdapter {
             const d = ev.delta;
             if (d?.type === "text_delta" && d.text) yield { type: "text", text: d.text };
             else if (d?.type === "thinking_delta" && d.thinking) yield { type: "reasoning", text: d.thinking };
-            else if (d?.type === "input_json_delta" && d.partial_json !== undefined)
-              yield { type: "tool_call", index: toolIndexByBlock.get(ev.index ?? 0) ?? 0, arguments: d.partial_json };
+            else if (d?.type === "input_json_delta" && d.partial_json !== undefined) {
+              if (structuredBlock !== null && (ev.index ?? 0) === structuredBlock) {
+                if (d.partial_json) yield { type: "text", text: d.partial_json };
+              } else if (d.partial_json) yield { type: "tool_call", index: toolIndexByBlock.get(ev.index ?? 0) ?? 0, arguments: d.partial_json };
+            }
             break;
           }
           case "message_delta":
@@ -157,6 +202,7 @@ export function anthropicAdapter(cfg: AdapterConfig): ProviderAdapter {
             if (ev.delta?.stop_reason) {
               native = ev.delta.stop_reason;
               finish = FINISH[ev.delta.stop_reason] ?? "stop";
+              if (finish === "tool_calls" && structuredBlock !== null && toolIndexByBlock.size === 0) finish = "stop";
             }
             break;
           case "message_stop":
